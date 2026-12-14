@@ -1,0 +1,19 @@
+{
+  "name": "マサチャット",
+  "short_name": "マサチャット",
+  "lang": "ja",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#dceefb",
+  "theme_color": "#dceefb",
+  "icons": [
+    {
+      "src": "image/icon.png",
+      "sizes": "192x192 512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
