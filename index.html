@@ -1,127 +1,67 @@
 <!doctype html>
 <html lang="ja">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="color-scheme" content="light dark">
-<title>私立パラの丸高校（ファンサイト）</title>
-<meta name="application-name" content="マサチャット">
-<meta name="description" content="マサと話す非公式ファン創作チャット">
-<meta name="theme-color" content="#dceefb" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#0a1122" media="(prefers-color-scheme: dark)">
-<link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" type="image/png" href="image/icon.png">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@500;700;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css">
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
+<meta name="color-scheme" content="dark" />
+<meta name="theme-color" content="#171512" />
+<meta name="application-name" content="小説部チャット" />
+<meta name="apple-mobile-web-app-title" content="小説部チャット" />
+<meta property="og:title" content="小説部チャット" />
+<meta property="og:site_name" content="小説部チャット" />
+<link rel="manifest" href="manifest.webmanifest" />
+<link rel="icon" type="image/png" href="image/icon.png" />
+<link rel="apple-touch-icon" href="image/icon.png" />
+<title>小説部チャット</title>
+<link rel="stylesheet" href="style.css" />
 </head>
-<body>
-<div id="vignette"></div>
-<main class="wrap">
-  <section class="profile" id="profile" aria-label="マサのプロフィール">
-    <div class="avatar-box" id="avatarBox" data-face="normal">
-<button type="button" id="btnPat" aria-label="マサをなでる" title="タップでなでる">
-<img class="main-avatar" src="image/masa-full.webp" alt="黒井正義（マサ）の公式イラスト">
-</button>
-</div>
-<div class="mood"><span class="badge" id="moodBadge">ごきげん陽キャ</span></div>
-    <h1 class="name-line">マサ<small>黒井 正義／私立パラの丸高校</small></h1>
-    <div class="tabs" role="tablist" aria-label="プロフィールメニュー">
-      <button type="button" class="tab" role="tab" id="tab-status" aria-controls="panel-status" aria-selected="true">ステータス</button>
-      <button type="button" class="tab" role="tab" id="tab-play" aria-controls="panel-play" aria-selected="false" tabindex="-1">あそぶ</button>
-      <button type="button" class="tab" role="tab" id="tab-mates" aria-controls="panel-mates" aria-selected="false" tabindex="-1">呼ぶ</button>
-      <button type="button" class="tab" role="tab" id="tab-ach" aria-controls="panel-ach" aria-selected="false" tabindex="-1">実績</button>
-    </div>
-
-    <div class="tab-panel on" role="tabpanel" id="panel-status" aria-labelledby="tab-status">
-      <ul class="facts">
-        <li><b>能力</b><span>超重力天体（ブラックホール）</span></li>
-        <li><b>代償</b><span>使った日の夜、SNSにイタいポエムを投稿してしまう</span></li>
-        <li><b>部活</b><span>バスケ部</span></li>
-        <li><b>バイト</b><span>ひかると同じコンビニ</span></li>
-        <li><b>身長</b><span>178cm</span></li>
-        <li><b>誕生日</b><span>3月14日</span></li>
-        <li><b>血液型</b><span>AB型</span></li>
-      </ul>
-      <div class="meters">
-        <div class="meter m-tension"><label>テンション <output id="v-tension">65</output></label><div class="bar" id="b-tension"><i></i></div></div>
-        <div class="meter m-hikaru"><label>ひかる愛（激重） <output id="v-hikaru">70</output></label><div class="bar" id="b-hikaru"><i></i></div></div>
-        <div class="meter m-poem"><label>ポエム衝動 <output id="v-poem">20</output></label><div class="bar" id="b-poem"><i></i></div></div>
-        <div class="meter m-friend"><label>仲良し度 <output id="v-friend">15</output></label><div class="bar" id="b-friend"><i></i></div></div>
-      </div>
-      <div class="rank">あなたの称号<br><b id="rankLabel">転校生</b></div>
-    </div>
-
-    <div class="tab-panel" role="tabpanel" id="panel-play" aria-labelledby="tab-play" hidden>
-      <div class="actions">
-        <button type="button" class="wide" id="btnHole">ブラックホール</button>
-        <button type="button" id="btnShoot">シュート勝負</button>
-        <button type="button" id="btnShogi">将棋クイズ</button>
-        <button type="button" id="btnPoem">ポエム聞く</button>
-        <button type="button" id="btnHikaru">ひかるの話</button>
-        <button type="button" class="wide call-hikaru" id="btnCallHikaru">ひかるを呼ぶ</button>
+<body data-char="souta">
+<div id="edge"></div>
+<div class="layout">
+  <aside class="sidebar" aria-label="ミッションとキャラクター">
+    <header class="site-head">
+      <h1 class="site-title">小説部チャット</h1>
+    </header>
+    <nav class="tabs" id="tabs" role="tablist" aria-label="キャラクター切り替え"></nav>
+    <div id="allclear">全員クリア達成 ― 神罪閣下製作委員会 小説部
+      <div class="allfaces">
+        <img src="image/souta.webp" alt="ソウタ" style="object-position:47% 26%" />
+        <img src="image/haruto.webp" alt="ハルト" style="object-position:48% 32%" />
+        <img src="image/yuma.webp" alt="悠真" style="object-position:50% 30%" />
+        <img src="image/minato.webp" alt="湊" style="object-position:50% 30%" />
       </div>
     </div>
-
-    <div class="tab-panel" role="tabpanel" id="panel-mates" aria-labelledby="tab-mates" hidden>
-      <div class="classmates" id="classmates"></div>
+    <div class="panel">
+      <div class="card">
+        <div class="profile">
+          <span class="thumb" id="thumb"><img id="thumb-img" src="image/souta.webp" alt="" /></span>
+          <div class="pmeta">
+            <div class="prow"><span class="who" id="p-who"></span><span class="mood" id="p-mood"></span><span class="you" id="p-you"></span></div>
+            </div>
+          <button type="button" class="reset" id="reset">最初から</button>
+        </div>
+        <div class="pcap" id="p-cap"></div>
+        <div class="meters" id="meters"></div>
+      </div>
+      <div class="gimmick" id="gimmick"></div>
     </div>
-
-    <div class="tab-panel" role="tabpanel" id="panel-ach" aria-labelledby="tab-ach" hidden>
-      <div class="ach-grid" id="achGrid"></div>
-      <div class="stats" id="statsBox"></div>
-    </div>
-
-  </section>
-
-  <section class="chat-col" aria-label="マサとのチャット"> <div class="chat-head">
-<img class="head-avatar" src="image/icon.png" alt="マサのアイコン">
-<span class="dot" aria-hidden="true"></span>
-      <div><div class="t">マサ</div><div class="s" id="headStatus">放課後、教室でだらだら中</div></div>
-      <div class="spacer"></div>
-      <button type="button" class="ghost-btn" id="btnMenu" aria-controls="profile" aria-expanded="false">メニュー</button>
-      <button type="button" class="ghost-btn" id="btnSound">音:ON</button>
-<button type="button" class="ghost-btn" id="btnSaveLog">会話を保存</button>
-<button type="button" class="ghost-btn" id="btnReset">最初から</button>
-    </div>
+  </aside>
+  <main class="chat">
     <div id="log" aria-live="polite"></div>
-    <div class="chips" id="chips"></div>
-<div class="stamps" id="stamps" aria-label="スタンプ"></div>
-    <form class="composer" id="composer">
-      <input id="input" type="text" placeholder="マサに話しかける…" autocomplete="off" maxlength="200" aria-label="メッセージ入力">
-      <button type="button" id="btnStamp" aria-label="スタンプを開く">スタンプ</button>
- <button type="submit">送る</button>
-    </form>
-    <div class="foot">『私立パラの丸高校』のマサをモチーフにした非公式ファン創作チャットです。</div>
-  </section>
-</main>
-
-<div id="drawerBack"></div>
-<div id="achToast" role="status"></div>
-<div id="holeOverlay" aria-hidden="true"><div class="hole"></div></div>
-
-<div id="poemOverlay" role="dialog" aria-modal="true" aria-label="ポエム投稿">
-  <div class="stars" id="stars"></div>
-  <div class="poem-card">
-    <div class="who"><span class="mini"><img src="image/icon.png" alt=""></span><div><b>マサ</b><span>@masa_masa_0314 ・ たった今</span></div></div>
-    <div class="poem-text" id="poemText"></div>
-    <div class="opts">
-      <button type="button" data-poem="like">いいねする</button>
-      <button type="button" data-poem="close">そっと閉じる</button>
-      <button type="button" data-poem="report">ひかるにスクショを送る</button>
+    <div class="dock">
+      <div id="ended-note"></div>
+      <div class="chips" id="actions"></div>
+      <div class="chips" id="chips"></div>
+      <form class="sendrow" id="form">
+        <input id="input" type="text" placeholder="メッセージを入力…" autocomplete="off" enterkeyhint="send" />
+        <button id="send" type="submit">送信</button>
+      </form>
     </div>
-  </div>
+  </main>
 </div>
-
-<div id="certOverlay" role="dialog" aria-modal="true" aria-label="親友認定証"> <div class="cert">
-<div class="cert-icons"><img src="image/icon.png" alt="マサ"><img src="image/hikaru.webp" alt="ひかる"></div>
-<h2>親 友 認 定 証</h2>
-    <p id="certBody"></p>
-    <p>黒井正義（マサ）</p>
-    <button type="button" id="certClose">受け取る</button>
-  </div>
-</div>
+<div id="ending" role="dialog" aria-modal="true"><div class="endcard" id="endcard"></div></div>
+<div id="toast" role="status"></div>
+<script src="data.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
