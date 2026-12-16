@@ -3,11 +3,11 @@ var $=function(id){return document.getElementById(id)};
 var log=$("log"),input=$("input"),chipsBox=$("chips");
 var state;
 function freshState(){return{name:"",tension:65,hikaru:70,poem:20,friend:15,msgs:0,poemMode:false,cleared:false,eventIdx:0,lastReply:"",idleTimer:null,titleTimer:null,busy:false,
-stats:{shootTry:0,shootHit:0,shogiTry:0,shogiHit:0,hole:0},sucked:[],ach:{},talked:{},pats:0,sound:true,hikaruAuto:false}}
+stats:{shootTry:0,shootHit:0,shogiTry:0,shogiHit:0,hole:0},sucked:[],ach:{},talked:{},pats:0,sound:true,hikaruAuto:false,level:1}}
 var chatLog=[];
 var timers=[];
 function later(fn,ms){var id=setTimeout(function(){timers.splice(timers.indexOf(id),1);fn()},ms);timers.push(id);return id}
-var SAVE_KEY="masa-save-v1",SAVE_KEYS=["name","tension","hikaru","poem","friend","msgs","cleared","eventIdx","stats","sucked","ach","talked","pats","sound","hikaruAuto"];
+var SAVE_KEY="masa-save-v1",SAVE_KEYS=["name","tension","hikaru","poem","friend","msgs","cleared","eventIdx","stats","sucked","ach","talked","pats","sound","hikaruAuto","level"];
 function save(){try{var o={};SAVE_KEYS.forEach(function(k){o[k]=state[k]});localStorage.setItem(SAVE_KEY,JSON.stringify(o))}catch(e){}}
 function load(){try{var o=JSON.parse(localStorage.getItem(SAVE_KEY));if(!o)return false;SAVE_KEYS.forEach(function(k){if(k in o)state[k]=o[k]});return true}catch(e){return false}}
 state=freshState();
@@ -49,9 +49,11 @@ function renderMeters(){
   $("b-poem").classList.toggle("danger",state.poem>=80);
   $("rankLabel").textContent=rankOf(state.friend);
 }
+/* 難易度による上昇量の倍率 [かんたん, ふつう, むずかしい] */
+var LV_MULT={friend:[1.3,1,.75],poem:[.8,1,1.2]};
 function applyFx(fx){
   if(!fx)return;
-  for(var k in fx){if(k in state)state[k]=clamp(state[k]+fx[k])}
+  for(var k in fx){if(k in state){var d=fx[k];if(d>0&&LV_MULT[k])d=d*LV_MULT[k][state.level==null?1:state.level];state[k]=clamp(state[k]+d)}}
   renderMeters();
   if(state.poem>=100&&!state.poemMode){later(startPoemMode,900)}
   if(state.friend>=100&&!state.cleared){state.cleared=true;later(showCert,1100)}
@@ -262,6 +264,7 @@ function maybeEvent(){
     later(function(){
       addSys("イベント発生");
       choiceCard(ev.title,ev.body,ev.opts,function(o){
+        if(state.eventIdx>=EVENTS.length)unlock("eventAll");
         masaSay(o.reply,{fx:o.fx,face:o.face,mood:o.mood});
       });
     },1600);
@@ -375,10 +378,10 @@ function openHole(){
     state.busy=false;renderStats();unlock("hole");
     if(state.stats.hole>=3)unlock("hole3");
     masaSeq([
-      ["超重力天体（ブラックホール）！　……ふう、吸い込んだ吸い込んだ。すごかったでしょ！？",{face:"happy",mood:"能力使用後",fx:{poem:22,tension:10,friend:3}}],
-      [rnd(["今夜のポエム、確定だね……。{name}、見なかったことにしてね？",
+      [rnd(HOLE_OPEN),{face:"happy",mood:"能力使用後",fx:{poem:22,tension:10,friend:3}}],
+      [rnd(HOLE_AFTER.concat(["今夜のポエム、確定だね……。{name}、見なかったことにしてね？",
             "あ、宿題も混ざってた気がするよ。まあ、いっかぁ。",
-            "ひかるに見られたら説教だよ。内緒だよ{name}？"]),{}]
+            "ひかるに見られたら説教だよ。内緒だよ{name}？"])),{}]
     ]);
   },suckEnd+HOLD+BACK+160);
 }
@@ -386,48 +389,85 @@ function openHole(){
 /* ---------- shoot game ---------- */
 function shootGame(){
   if(state.busy)return;
-  addSys("シュート勝負：マーカーがオレンジのゾーンで止めよう");
+  var level=state.level==null?1:state.level,lv=SHOOT_LV[level];
+  /* 3回続けて決められないと、かんたん／ふつうではゾーンを少し広げる */
+  var assist=(shootMiss>=3&&level<2)?3:0;
+  var hit=lv.hit+assist,near=lv.near+assist;
+  var center=lv.move?30+Math.random()*40:50;
+  addSys("シュート勝負（"+lv.name+"）：マーカーがオレンジのゾーンで止めよう");
   var card=document.createElement("div");card.className="choice-card";
-  card.innerHTML="<h3>フリースロー勝負</h3><p>マーカーが中央のゾーンに来たら「シュート！」を押してね。</p>";
+  card.innerHTML="<h3>フリースロー勝負（"+lv.name+"）</h3><p>マーカーがオレンジのゾーンに来たら「シュート！」を押してね。"+(lv.move?"ゾーンの位置は毎回変わるよ。":"")+(assist?"（ゾーンを少し広げておいたよ）":"")+"</p>";
   var bar=document.createElement("div");bar.className="shoot-bar";
   bar.innerHTML='<div class="zone"></div><div class="marker"></div>';
+  var zone=bar.querySelector(".zone");zone.style.left=(center-hit)+"%";zone.style.width=(hit*2)+"%";
   card.appendChild(bar);
   var btn=document.createElement("button");btn.type="button";btn.textContent="シュート！";
   card.appendChild(btn);log.appendChild(card);scrollLog();
   var marker=bar.querySelector(".marker");
-  var pos=0,dir=1,speed=1.5+Math.random()*1.1,raf=null,done=false;
+  var pos=0,dir=1,speed=lv.min+Math.random()*lv.rng,raf=null,done=false;
   var last=0;
   function tick(now){
     if(done||(last&&!card.isConnected))return;
     var dt=last?Math.min(now-last,50)/16.7:0;last=now||0;
     pos+=dir*speed*dt;
-    if(pos>=97){pos=97;dir=-1}
-    if(pos<=0){pos=0;dir=1}
+    if(pos>=97){pos=97;dir=-1;if(lv.move)speed=lv.min+Math.random()*lv.rng}
+    if(pos<=0){pos=0;dir=1;if(lv.move)speed=lv.min+Math.random()*lv.rng}
     marker.style.left=pos+"%";
     raf=requestAnimationFrame(tick);
   }
   raf=requestAnimationFrame(tick);
   btn.addEventListener("click",function(){
     if(done)return;done=true;cancelAnimationFrame(raf);btn.disabled=true;state.stats.shootTry++;
-    var d=Math.abs(pos-50);
-    if(d<=6){btn.textContent="決まった！";state.stats.shootHit++;unlock("shoot");beep(1046,.18,"triangle",.06);beep(1318,.22,"triangle",.06,.12);masaSeq([
-      ["うわー、マジで入った！　{name}、バスケ部入らない！？",{face:"happy",mood:"大興奮",fx:{tension:14,friend:8}}],
-      ["俺の記録に並ぶなんて、マジですごいじゃん！　次は1on1だね！",{}]]);}
-    else if(d<=16){btn.textContent="惜しい！";masaSay("惜しい！　リングに当たって跳ねちゃったね。もう一回いこうよ{name}！",{face:"happy",mood:"惜しい",fx:{tension:8,friend:5}});}
+    var d=Math.abs(pos+1-center);
+    if(d<=hit){
+      btn.textContent="決まった！";state.stats.shootHit++;unlock("shoot");
+      if(level===2)unlock("shootHard");
+      shootMiss=0;shootStreak++;
+      beep(1046,.18,"triangle",.06);beep(1318,.22,"triangle",.06,.12);
+      var seq=[[rnd(SHOOT_WIN1),{face:"happy",mood:"大興奮",fx:{tension:14,friend:8}}],[rnd(SHOOT_WIN2),{}]];
+      if(level===2)seq.push(["むずかしいで決めるなんて……{name}、本物だよ！",{fx:{friend:4}}]);
+      if(shootStreak>=3)seq.push(["これで"+shootStreak+"連続！？　{name}、今日のMVPだよ！",{fx:{tension:6,friend:3}}]);
+      masaSeq(seq);
+    }else{
+      shootMiss++;shootStreak=0;
+      if(d<=near){btn.textContent="惜しい！";masaSay(rnd(SHOOT_NEAR),{face:"happy",mood:"惜しい",fx:{tension:8,friend:5}});}
+      else{btn.textContent="外れた…";masaSay(rnd(SHOOT_MISS),{face:"normal",mood:"励まし中",fx:{friend:3,tension:3}});}
+    }
     renderStats();
-if(d>16){btn.textContent="外れた…";masaSay("あー、外れちゃったかぁ。でも挑戦する{name}は好きだよ。次は入るよ！",{face:"normal",mood:"励まし中",fx:{friend:3,tension:3}});}
   });
 }
 
 /* ---------- shogi quiz ---------- */
+var SHOGI_PICK=[[0,0,0,1],[0,1,1,1,2],[1,2,2,2]];
+var shogiRecent=[],shogiStreak=0;
+function pickShogi(){
+  var want=rnd(SHOGI_PICK[state.level==null?1:state.level]),idx=[];
+  SHOGI.forEach(function(q,i){if((q.lv==null?1:q.lv)===want&&shogiRecent.indexOf(i)<0)idx.push(i)});
+  if(!idx.length)SHOGI.forEach(function(q,i){if(shogiRecent.indexOf(i)<0)idx.push(i)});
+  if(!idx.length){shogiRecent=[];SHOGI.forEach(function(q,i){idx.push(i)})}
+  var i=rnd(idx);shogiRecent.push(i);if(shogiRecent.length>8)shogiRecent.shift();
+  return SHOGI[i];
+}
 function shogiQuiz(){
-  var q=rnd(SHOGI);
-  addSys("将棋クイズ"); choiceCard("将棋クイズ",q.q,q.opts.map(function(o){return{label:o}}),function(o,i){
-state.stats.shogiTry++;
-if(i===q.a){state.stats.shogiHit++;unlock("shogi");masaSay(q.win,{face:"happy",mood:"将棋強い",fx:{friend:7,tension:8}})}
-else masaSay(q.lose,{face:"normal",mood:"将棋講座",fx:{friend:3}});
-renderStats();
-});
+  var level=state.level==null?1:state.level,q=pickShogi();
+  var order=q.opts.map(function(o,i){return i});
+  for(var j=order.length-1;j>0;j--){var k=Math.floor(Math.random()*(j+1)),t=order[j];order[j]=order[k];order[k]=t}
+  var ans=order.indexOf(q.a);
+  addSys("将棋クイズ（"+LV_NAMES[level]+"）");
+  choiceCard("将棋クイズ（"+LV_NAMES[level]+"）",q.q,order.map(function(i){return{label:q.opts[i]}}),function(o,i){
+    state.stats.shogiTry++;
+    if(i===ans){
+      state.stats.shogiHit++;shogiStreak++;unlock("shogi");
+      if(level===2)unlock("shogiHard");
+      var seq=[[q.win||rnd(SHOGI_PRAISE)+q.exp,{face:"happy",mood:"将棋強い",fx:{friend:7,tension:8}}]];
+      if(shogiStreak===3||shogiStreak===5)seq.push([shogiStreak+"連続正解！？　{name}、将棋部に入れるよ！",{fx:{friend:4}}]);
+      masaSeq(seq);
+    }else{
+      shogiStreak=0;
+      masaSay(q.lose||rnd(SHOGI_PRE_LOSE)+q.exp,{face:"normal",mood:"将棋講座",fx:{friend:3}});
+    }
+    renderStats();
+  });
 }
 
 /* ---------- poem mode ---------- */
@@ -531,8 +571,7 @@ function replyFor(text){
     state.lastReply=rnd(pool.length?pool:c.r);
     return{text:state.lastReply,fx:c.fx,face:c.face,mood:c.mood,scary:!!c.scary};
   }
-  var f=rnd(FALLBACK);
-  if(f===state.lastReply)f=rnd(FALLBACK);
+  var f=pickFallback();
   state.lastReply=f;
   return{text:f,fx:{friend:2,tension:2},face:"normal",mood:"ごきげん陽キャ"};
 }
@@ -655,8 +694,8 @@ masaSeq([
 function callClassmate(c){
 if(c.key==="hikaru"){callHikaru(false);return}
 markTalked(c.key);
-addGuestBubble(c.name,c.icon,c.line);
-later(function(){masaSay(c.reply,{face:"happy",mood:c.name+"と一緒",fx:c.fx})},700);
+addGuestBubble(c.name,c.icon,rnd(c.lines||[c.line]));
+later(function(){masaSay(rnd(c.replies||[c.reply]),{face:"happy",mood:c.name+"と一緒",fx:c.fx})},700);
 }
 
 /* ---------- stamps ---------- */
@@ -687,7 +726,7 @@ var i=document.createElement("img");i.src=s.icon;i.alt=s.label+"のスタンプ"
 row.appendChild(col);log.appendChild(row);scrollLog();
 chatLog.push((state.name||"あなた")+"：［スタンプ："+s.label+"］");
 state.msgs++;unlock("stamp");resetIdle();beep(740,.1,"sine",.04);
-masaSay(s.reply,{face:"happy",mood:"スタンプもらった",fx:s.fx});
+masaSay(rnd([s.reply].concat(s.alt||[])),{face:"happy",mood:"スタンプもらった",fx:s.fx});
 maybeEvent();
 }
 
@@ -736,12 +775,12 @@ addSys("会話ログを保存した");
 });
 $("btnReset").addEventListener("click",function(){
   if(!confirm("仲良し度や実績を消して、最初からやり直す？"))return;
-  var keepName=state.name,keepSound=state.sound;
+  var keepName=state.name,keepSound=state.sound,keepLevel=state.level;
   timers.forEach(clearTimeout);timers=[];
   Array.prototype.forEach.call(document.querySelectorAll(".suck-item,.confetti,.heart-pop"),function(el){el.remove()});
   ["holeOverlay","poemOverlay","certOverlay","vignette","achToast"].forEach(function(id){$(id).classList.remove("on")});
   document.body.classList.remove("shake");cancelHoleAnims();
-  state=freshState();state.name=keepName;state.sound=keepSound;
+  state=freshState();state.name=keepName;state.sound=keepSound;state.level=keepLevel;updateLevelBtn();shootMiss=0;shootStreak=0;shogiStreak=0;
   log.innerHTML="";chatLog=[];chipIdx=0;renderChips();renderMeters();renderAch();renderStats();renderClassmates();setFace("normal","ごきげん陽キャ");
   addSys("最初からやり直し");
   masaSay(keepName?keepName+"！　また会えたね！　仕切り直しといこうよ！":"やっほー、改めてよろしくね！　名前、教えてくれる？",
@@ -770,10 +809,547 @@ var lastHidden=0;
 document.addEventListener("visibilitychange",function(){
   if(document.hidden){lastHidden=Date.now()}
   else if(lastHidden&&Date.now()-lastHidden>20000&&state.msgs>0){
-    masaSay("あっ、戻ってきたね{name}！　どこ行ってたの？　……心配とかじゃないよ？",{face:"happy",mood:"おかえり",fx:{friend:2}});
+    masaSay(rnd(BACK_LINES),{face:"happy",mood:"おかえり",fx:{friend:2}});
     lastHidden=0;
   }
 });
+
+/* =====================================================================
+   追加セリフ・難易度データ
+   ===================================================================== */
+
+/* ---------- 難易度 ---------- */
+var LV_NAMES=["かんたん","ふつう","むずかしい"];
+var LV_SAY=[
+"かんたんモードだね！　ゲームは優しめ、仲良し度も上がりやすくなったよ。のんびりいこうね{name}！",
+"ふつうモードに戻したよ！　ちょうどいいバランスでいこう！",
+"むずかしいモード！？　{name}、本気だね……。ゲームは手強く、仲良し度は上がりにくいけど、その分クリアしたらすごいよ？"
+];
+function updateLevelBtn(){var b=$("btnLevel");if(b)b.textContent="難易度："+LV_NAMES[state.level==null?1:state.level]}
+$("btnLevel").addEventListener("click",function(){
+  state.level=((state.level==null?1:state.level)+1)%3;save();updateLevelBtn();
+  addSys("難易度："+LV_NAMES[state.level]);
+  masaSay(LV_SAY[state.level],{face:state.level===2?"normal":"happy",mood:"難易度："+LV_NAMES[state.level]});
+});
+updateLevelBtn();
+
+/* ---------- 既存カテゴリにセリフ追加 ---------- */
+function addLines(key,lines){
+  for(var i=0;i<CATS.length;i++){
+    if(CATS[i].k.indexOf(key)!==-1){Array.prototype.push.apply(CATS[i].r,lines);return}
+  }
+}
+addLines("ひかるを奪",[
+"……{name}。ひかるの話をするときは、言葉を選んでね？　俺、笑顔でいられなくなっちゃうから。",
+"ひかるは誰のものでもないよ。……でも、一番近い場所にいるのは俺。これは譲れないの。"
+]);
+addLines("ひかる",[
+"ひかるのいいところ？　全部だよ！　……って言うと重いって言われるから、半分くらいにしとくね！",
+"この前、ひかるがレジで光りすぎて、お客さんが眩しがってたんだよ。可愛くない！？",
+"ひかるはツッコミが鋭いんだよね。俺がボケるたびに『黒井』って低い声で呼ぶの、最高なんだよ！",
+"ひかると同じシフトの日は、朝から鏡を3回見ちゃうんだ。……今の聞かなかったことにして？",
+"ひかるの隣にいると落ち着くんだよ。ブラックホールがおとなしくなる感じ！",
+"ひかるが図書委員やってる姿、絵になるんだよ。俺？　俺もやってるけど、ほぼ寝てるよ！"
+]);
+addLines("ブラックホール",[
+"ブラックホールの中ってどうなってるんだろうね。たまにのぞくと、昨日なくした消しゴムが見えるんだよ。",
+"開く場所を間違えると、廊下が丸ごと消えちゃうんだよ。ちゃんと戻るから安心してね！",
+"能力を使った日の夜は、指先が震えるんだ。ポエムを書く準備運動かもしれないけど！",
+"『見せて』って言ってくれたら、いつでも開くよ！　ただし画面の端っこまで吸い込まれる覚悟でね？"
+]);
+addLines("ポエム",[
+"ポエムは俺の意思じゃないんだってば！　能力の代償なの！　……たぶん、八割くらいは。",
+"『孤独な月が俺を笑う』って投稿した朝、ひかるに『見た』ってひと言だけ送られたんだ。死ぬかと思ったよ……。",
+"ポエムのタイトルはいつも夜中に決まるんだよね。昼の俺には書けないやつ！",
+"フォロワーが増えてるのが一番怖いんだよ。みんな、ポエムが好きなのかな……？"
+]);
+addLines("バスケ",[
+"バスケ部の先輩にダンクを教わったんだけど、まだ指がリングに届かないんだよね。178cmなのにぃ！",
+"フリースローは得意なんだよ。メンタルがぶれなければ、だけどね。ひかるがベンチにいたら全部外すかも？",
+"練習のあとのスポーツドリンクが世界で一番うまいんだよ。コンビニで箱買いしたいくらい！",
+"体育館の床の音、好きなんだ。キュッてなる音が心のポエムを静めてくれるんだよ。"
+]);
+addLines("将棋",[
+"将棋は『詰み筋』を見つけた瞬間が気持ちいいんだよ。ポエムが完成したときと同じ感覚！",
+"対局中のひかるは無口なんだよね。俺が一人で喋ってるのに全然動じないんだよ。強敵だよ！",
+"駒の『成る』って、俺のブラックホールみたいで好きなんだ。裏返ったら別人になるでしょ？",
+"持ち駒って、取った駒を仲間にできるでしょ？　あのルール、ほんと優しいと思うんだよね。"
+]);
+addLines("コンビニ",[
+"コンビニの夜勤は静かでポエム率が上がるから、俺はなるべく夕方シフトにしてるんだよ。",
+"レジ打ちが速くなったんだよ。ひかるに『黒井、手が光ってる』って言われたの、ちょっと誇らしい！",
+"新作おにぎりのチェックは毎週の楽しみなんだ。{name}のおすすめもあったら教えてよ！",
+"バイト終わりに、ひかると半分こして食べる肉まんが一番おいしいんだよ。"
+]);
+addLines("学校",[
+"パラ高は能力者が多いけど、みんなのんびりなんだよ。体育祭でも誰も本気出さないんだよね。",
+"放課後の教室って、夕日が入ってくるでしょ？　あの時間だけは、ポエムが許される気がするんだよ。",
+"屋上は立ち入り禁止なんだけど、ひかると一回だけこっそり行ったことがあるんだよ。……内緒ね？"
+]);
+addLines("勉強",[
+"勉強するなら、人と話しながらがいいなぁ。{name}、通話勉強会しない？",
+"テストの前日はなぜか部屋の掃除がはかどるんだよね。これ、ブラックホールの副作用かな？",
+"暗記は将棋の定跡で慣れてるつもりなんだけど、古文だけはどうしても頭が吸い込まれちゃうんだよ。"
+]);
+addLines("好き",[
+"{name}にそう言われると、ブラックホールより吸引力のある言葉だね……。照れるよぉ。",
+"好きって言葉、軽く使うとポエムになっちゃうから、大事に使おうと思ってるんだよ！",
+"あはは、そんなに褒めても肉まんしか出ないよ？　……奢るよ、もちろん！"
+]);
+addLines("嫌い",[
+"……そっか。嫌われたくはないけど、{name}が思ったことを言ってくれたのは、ちょっと嬉しいかも。",
+"ごめんね、俺、うるさかったかな。……でも話すのはやめないよ？　それが俺だから！"
+]);
+addLines("寂しい",[
+"夜になると誰かと話したくなるよね。俺はいつでもここにいるよ、{name}。",
+"寂しいときは、肉まんを半分こして食べるのがおすすめだよ。心まで温まるから！",
+"話してくれてありがとう{name}。無理に元気出さなくていいよ。隣でだらだらしてるだけで十分だから。"
+]);
+addLines("疲れ",[
+"今日も頑張ったんだね{name}。ほら、深呼吸して。俺は隣で見てるだけだから、気楽にね？",
+"疲れたときは、甘いものと温かい飲み物だよ。コンビニの新作ココアが最強なんだ！",
+"無理しすぎないでね？　倒れたら俺、ブラックホールで保健室まで引き寄せちゃうよ。……やらないけど！"
+]);
+addLines("お腹",[
+"今日のおすすめはからあげ棒だよ！　揚げたてを手に入れたら、写真送ってあげるね。",
+"食べ物の話してたら、肉まんの匂いがしてきた気がするよ……。重症だなぁ俺。",
+"ラーメンもいいけど、コンビニの冷やし中華も捨てがたいんだよね！　{name}はどっち派？"
+]);
+addLines("おはよう",[
+"おはよう！　早起きは三文の得って言うけど、俺はポエムのせいで夜更かしなんだよね……。",
+"おはよう{name}！　朝のコンビニは焼きたてパンの匂いがして、最高なんだよ！"
+]);
+addLines("こんにちは",[
+"やあ{name}！　ちょうど放課後の鐘が鳴ったところだよ。ナイスタイミング！",
+"こんにちは！　今日は誰の話からする？　ひかる？　ひかる？　それとも、ひかる？"
+]);
+addLines("こんばんは",[
+"こんばんは{name}！　夜のコンビニは静かでいいよ。でも、ポエムの気配が強い時間でもあるんだよね……。",
+"夜に話してくれるの、嬉しいよ。ポエムを書き始めたら、止めてほしいなぁ？"
+]);
+addLines("誕生日",[
+"3月14日って、ホワイトデーと被ってるでしょ？　お返しの日だから、俺はいつも誰かに何か返してる気分になるんだよ。",
+"誕生日にはケーキより、からあげがいいなぁ。……あ、ひかるが祝ってくれるなら何でもいいよ！"
+]);
+addLines("名前",[
+"黒井正義って、正義って名前なのに闇の能力でしょ？　たまにネタにされるけど、気に入ってるよ！",
+"『マサ』でも『正義』でもいいよ。ひかるだけは『黒井』って呼ぶんだ。それも嬉しいんだよね。"
+]);
+addLines("ありがとう",[
+"お礼を言われると、ポエムが書ける気がするんだ。……いや、書かないけど！",
+"こちらこそだよ{name}！　話してくれるだけで、俺、結構救われてるんだよ？"
+]);
+addLines("ごめん",[
+"気にしないで！　俺の方こそ、ひかるの話で暴走しちゃうことあるし、おあいこだよ。",
+"謝ってくれてありがとう。……仲直りに肉まん半分こ、どう？"
+]);
+addLines("すごい",[
+"もっと褒めて伸ばしてよ！　俺、褒められるとテンションがブラックホール級に上がるタイプだから！",
+"{name}にそう言われると照れるなぁ。……でも、素直に嬉しいよ！"
+]);
+addLines("遊ぼ",[
+"遊ぶなら、下のボタンでシュート勝負か将棋クイズだね！　難易度も変えられるよ！",
+"今日は{name}と遊ぶって決めたから、バイトも休み……はムリだけど、終わったらすぐ合流するよ！"
+]);
+addLines("雨",[
+"雨の日って、コンビニの傘が売れ切れるんだよね。俺はこっそりブラックホールで雨粒を吸ってるよ。……冗談だよ？",
+"雪が降ったら、ひかるを雪だるまにして光らせたいんだよね。怒られそうだけど！"
+]);
+addLines("かわいい",[
+"可愛いって言われるの、実は嬉しいんだよ。178cmだけど、中身は結構ふわふわしてるから！",
+"{name}の方がずっと可愛いと思うよ！　……って言ったら、ひかるに『近い』って言われるかな？"
+]);
+addLines("ケルベロス",[
+"ひかるのケルベロトークは止まらないんだよ。三つの頭にそれぞれ名前をつけてるんだって！",
+"もしケルベロスが学校に来たら、俺は真っ先に仲良くなるよ。ひかるの友達の友達は俺の友達だし！"
+]);
+
+/* ---------- 新カテゴリ ---------- */
+Array.prototype.push.apply(CATS,[
+{k:["恋","恋愛","告白","彼女","彼氏","デート","恋バナ"],face:"happy",mood:"恋バナ",fx:{tension:8,friend:3,poem:5},
+ r:["恋バナ！？　いいねぇ、そういうの大好きだよ{name}！　俺？　……ひかりに一目惚れしたことならあるけど。",
+    "告白って勇気いるよね。俺はひかるに『親友になって』って言うだけで三日かかったんだよ。",
+    "デートなら、俺はコンビニ巡りコースがおすすめ！　肉まんとからあげと新作スイーツのフルコースだよ！",
+    "恋をするとポエムが捗るんだよね。……いや、今のは聞かなかったことにして！"]},
+{k:["友達","友だち","ともだち","親友"],face:"happy",mood:"友情トーク",fx:{friend:5,tension:5},
+ r:["友達って、一緒にだらだらしても気まずくならない人のことだと思うんだよね。{name}とは、もうそうでしょ？",
+    "親友って言葉、俺はめちゃくちゃ重く使うんだよ。ひかるに言わせると『黒井の親友は重い』らしいけど！",
+    "友達を作るコツ？　まず肉まんを半分こすること！　これ、俺の鉄板なんだよ。",
+    "{name}と話すの、楽しいよ。友達って、こういうことだよね！"]},
+{k:["将来","進路","夢"],face:"normal",mood:"将来トーク",fx:{friend:4,tension:2,poem:3},
+ r:["将来かぁ……。バスケで推薦もらえたらいいけど、ブラックホールの力をどう活かすかが悩みどころだよね。",
+    "夢はね、ひかると一緒にコンビニを開くこと！　……半分冗談だよ。半分はマジだけどね？",
+    "進路って、将棋の次の一手みたいで難しいよね。{name}はもう決めてる？",
+    "夢の中でもポエムを書いてる気がするんだよ。起きたら全部忘れてるから助かってるけど！"]},
+{k:["週末","休み","休日","夏休み","連休"],face:"happy",mood:"休日の予定",fx:{tension:9,friend:3},
+ r:["休みの日は、午前中バスケ、午後はコンビニ、夜はポエム……って、全部予定入っちゃってるよ！",
+    "夏休みは海に行きたいな！　ブラックホールで海水を吸ったら怒られるから、今年は我慢するけどね。",
+    "休日にひかるとつけ麺食べに行くのが最高なんだよ。{name}も来る？",
+    "のんびりする日は、将棋アプリで詰将棋を解くのがお気に入りなんだ。"]},
+{k:["音楽","曲","イヤホン","バンド"],face:"happy",mood:"音楽トーク",fx:{tension:9,friend:3,poem:3},
+ r:["音楽は練習中のBGMだよ。アップテンポな曲だとシュートが決まる気がするんだよね！",
+    "イヤホンつけてる間は、ポエムが浮かびにくいんだよ。音楽って偉大だよね。",
+    "{name}のおすすめ曲、聞いてみたいなぁ！　お返しに、俺の自作ポエムを朗読するよ！　……やっぱ嘘！",
+    "バンドも憧れるなぁ。ブラックホールで音を吸い込んだら、ミュート演奏ができるかもしれないよ！"]},
+{k:["犬","猫","ねこ","いぬ","ペット","動物"],face:"happy",mood:"動物トーク",fx:{tension:8,friend:3},
+ r:["動物は何でも好きだよ！　特に犬！　散歩してると、そのままバスケの練習に付き合ってくれるんだよ。",
+    "猫もいいよね。ブラックホールの近くに寄ってきて、すぐ飽きて去っていくんだよ。猫らしいよね！",
+    "ペット飼うなら、ひかると一緒に面倒見たいなぁ。名前はもちろん……ケルベロス！",
+    "{name}は犬派？　猫派？　どっちでも俺は大歓迎だよ！"]},
+{k:["夏","冬","春","秋","花火","お祭り","祭り","桜","紅葉","海","プール"],face:"happy",mood:"季節トーク",fx:{tension:8,friend:3,poem:3},
+ r:["夏のコンビニ最強はアイスだよ！　氷菓の新作が出る季節は、気分がちょっと上がるんだよね。",
+    "冬は肉まんとおでんの季節だね！　あと、ポエムが増えやすい季節でもあるよ……。",
+    "春は桜の下でひかると写真を撮りたいな。逆光でひかるが光るから、きっと盛れるよ！",
+    "花火大会なら、ブラックホールで花火をスローにして見られるんだよ。……やらないけどね！",
+    "秋は食欲の秋だよね！　さつまいもスイーツがコンビニに並ぶ時期、毎年ワクワクしてるんだ。"]},
+{k:["運動","筋トレ","走る","ランニング","体育","ストレッチ"],face:"happy",mood:"運動モード",fx:{tension:11,friend:3},
+ r:["運動は毎日のルーティンだよ！　部活後でも、寝る前にストレッチは欠かさないんだ。",
+    "筋トレは嫌いじゃないよ。腕立て伏せをしてる間は、ポエムが一切浮かばないからね！",
+    "走るのも好き！　ランニング中にひかるの顔を思い出すと、もう一周いける気がするんだよ。",
+    "体育はバスケの日が一番テンション上がるよね。{name}はどの種目が好き？"]},
+{k:["悲しい","かなしい","つらい","辛い","泣","不安","落ち込","悩み","相談"],face:"normal",mood:"寄り添い中",fx:{friend:6,tension:2},
+ r:["話してくれてありがとう{name}。ゆっくりでいいよ、俺はここにいるから。",
+    "つらいときは、ひとりで抱え込まなくていいんだよ。俺でよければ聞くし、身近な人にも話してみてね。",
+    "不安になる夜って、あるよね。そんなときは温かいものを飲んで、少しだけ深呼吸しようよ。",
+    "泣いてもいいんだよ。俺、ティッシュとからあげを用意して待ってるから！"]},
+{k:["元気","調子","最近どう","どうしてる"],face:"happy",mood:"絶好調",fx:{tension:7,friend:3},
+ r:["俺？　超元気だよ！　今日もポエムを一個も投稿してないからね。……今のところはね？",
+    "調子はいいよ！　シュートは決まるし、ひかるとはシフト被るし、言うことなしだよ！",
+    "最近はね、コンビニの新作スイーツにハマってるんだ。{name}は元気にしてた？",
+    "{name}が元気かどうか、実は一番気になってるんだよ。無理してない？"]},
+{k:["秘密","内緒","ないしょ"],face:"poem",mood:"秘密の話",fx:{poem:6,friend:4},
+ r:["秘密かぁ……。実は俺、昨日の夜のポエムを全部書き直したんだよ。……恥ずかしくて見せられないけどね。",
+    "内緒の話、聞くよ{name}。誰にも言わない！　……ひかる以外には、ね？",
+    "俺の最大の秘密は、ブラックホールを開くたびにちょっと怖いこと。……ここだけの話だよ？",
+    "秘密を共有するって、友達の証だよね。{name}のも聞かせてよ？"]},
+{k:["怖い","こわい","ホラー","お化け","幽霊","おばけ"],face:"normal",mood:"ビビり中",fx:{tension:-3,friend:3,poem:4},
+ r:["ホラーは……ちょっと苦手なんだよね。ブラックホールの方がよっぽど怖いはずなのに！",
+    "幽霊より怖いのは、ポエムを見られた翌朝だよ。経験者は語るってやつだね！",
+    "怖い話は昼間に聞くのがルール！　夜に聞くと、ポエムのネタにされちゃうから！",
+    "{name}が一緒にいてくれるなら、怖くないよ。……ちょっとだけ服の袖つかんでもいい？"]},
+{k:["宇宙","星","銀河","天体","月が","満月","流れ星"],face:"poem",mood:"宇宙に想いを馳せる",fx:{poem:9,tension:4,friend:3},
+ r:["宇宙かぁ……。俺の能力の仲間がいるんじゃないかって、たまに空を見上げちゃうんだよ。",
+    "流れ星を見たら三回お願いするんだよね。『ひかる』『ひかる』『ひかる』……って、今言っちゃった！",
+    "月がきれいな夜は、ポエムが降りてきやすいんだよ。もう、毎月ビクビクしてるよ！",
+    "銀河には、俺のブラックホールよりずっと大きいのがあるんだって。……嫉妬しちゃうなぁ。"]},
+{k:["勝負","対決","勝った","負けた","勝ち","負け"],face:"happy",mood:"勝負好き",fx:{tension:10,friend:3},
+ r:["勝負なら受けて立つよ！　バスケでも将棋でも、何でもこいだよ{name}！",
+    "負けたって、悔しいけど次に活かせばいいんだよ。俺も毎回将棋で反省会してるんだ。",
+    "勝ったときの『よっしゃ！』は気持ちいいよね！　……ポエムにしたくなるけど！",
+    "勝負の前には肉まんを食べるのがジンクスなんだ。{name}も試してみる？"]},
+{k:["文化祭","体育祭","修学旅行","運動会","学園祭","合宿"],face:"happy",mood:"行事テンション",fx:{tension:11,friend:4},
+ r:["行事って最高だよね！　準備の段階からワクワクして、前の日は眠れなくなるんだよ。",
+    "文化祭で何かやるなら、ポエム朗読喫茶だけは絶対にやりたくないよ！　……やりたくないよ？",
+    "体育祭はバスケ部が活躍できるチャンス！　{name}、応援してくれるよね？",
+    "修学旅行はひかると同じ班がいいなぁ。班決めのくじ運に全力を注ぎたいよ！"]},
+{k:["身長","血液型","何歳","年齢"],face:"normal",mood:"プロフィール",fx:{friend:2},
+ r:["身長は178cmだよ！　バスケ部だと普通くらいなんだよね。もう少し欲しいなぁ。",
+    "血液型はAB型！　二面性があるって言われるけど、俺は陽キャの顔と闇の顔、どっちも本物なんだよ。",
+    "高校生だよ！　ピチピチの青春真っただ中ってやつだね。……ポエムっぽい？　忘れて！"]},
+{k:["好きな食べ物","好きな色","好きな教科","好きなタイプ","好きなもの","趣味"],face:"happy",mood:"好きなもの紹介",fx:{tension:8,friend:3},
+ r:["好きなもの？　バスケ、将棋、からあげ、肉まん……あとひかる！　全部言うとキリがないよ{name}！",
+    "趣味は、将棋と体育館でのシュート練習だよ。あとは……ポエム、じゃなくてポエム鑑賞だね！",
+    "好きな色は夜空みたいな深い色かな。でもオレンジも好きなんだ。夕焼けみたいで。",
+    "好きなタイプ？　……一緒にいて、だらだらできる人かなぁ。{name}みたいな感じだよ！"]},
+{k:["またね","バイバイ","じゃあね","ばいばい","落ちる","もう行く"],face:"happy",mood:"お見送り",fx:{friend:3,tension:3},
+ r:["またね{name}！　今日も楽しかったよ。明日も放課後に待ってるからね！",
+    "バイバイ！　気をつけて帰ってね。肉まん買ったら、半分とっておくよ！",
+    "もう行っちゃうの？　……寂しいけど、また話そうね。俺、ここにいるから！",
+    "じゃあね！　夜のポエムは見なかったことにしてね？　おやすみ！"]},
+{k:["眠れない","寝れない","不眠"],face:"poem",mood:"夜更かし注意",fx:{poem:8,friend:4},
+ r:["眠れないの？　俺もたまにそうなるよ。そういう夜はポエムが爆増するから、気をつけてね。",
+    "羊を数えるより、将棋の手順を頭の中で並べるのがおすすめだよ。意外と眠くなるんだ！",
+    "温かい飲み物を飲んで、スマホを置いてみてね。……って、俺が言うと説得力ないか！",
+    "眠れない夜は話し相手がいると少し楽になるでしょ？　いつでも付き合うよ、{name}。"]},
+{k:["スマホ","LINE","ライン","通知","アプリ","動画"],face:"normal",mood:"スマホトーク",fx:{friend:3,tension:3,poem:3},
+ r:["スマホ、つい見ちゃうよね。俺は通知が来るたびに、ひかるからかも！って確認しちゃうんだよ。",
+    "動画は将棋の解説と、バスケの神プレイ集をよく見てるよ。{name}のおすすめもあれば教えて！",
+    "アプリの通知は全部オフにしてるんだよ。ポエムの投稿通知だけ来るの、怖くない！？",
+    "スマホ依存かもって思うときは、一回ブラックホールに吸わせたくなるんだよね。……やらないけど！"]},
+{k:["面白い","おもしろい","爆笑","笑った","ウケる","うける"],face:"happy",mood:"大ウケ",fx:{tension:10,friend:4},
+ r:["ほんと！？　面白いって言われるの、一番嬉しいかも！　もっと話そうよ{name}！",
+    "{name}の話も面白いよ！　笑いすぎてお腹痛くなりそう！",
+    "笑いのツボは意外と浅いんだよね。ひかるの真顔のツッコミは、毎回やられるよ！",
+    "笑ってる顔が見られるのが一番だよ。ポエムが吹き飛ぶからね！"]}
+]);
+
+/* ---------- 汎用返答（FALLBACK）追加と、仲良し度別の返答 ---------- */
+Array.prototype.push.apply(FALLBACK,[
+"へぇー、そうなんだ！　{name}の話、もっと聞きたいな。",
+"ふむふむ、いい感じだね！　続きを教えてよ！",
+"それ、すごく{name}らしいね！　俺はそういうの好きだよ！",
+"あはは、面白いなぁ。ひかるにも聞かせたいよ！",
+"なるほどね。俺はバスケと将棋ばっかりだけど、そういう話も新鮮でいいよ！",
+"えー、そうなの！？　びっくりしたよ！　詳しく教えて！",
+"うんうん、分かるよ。たぶんね？　もう少し聞かせてよ{name}！",
+"それってどうなったの？　続きが気になるよ！",
+"{name}の話は聞いてて飽きないね。放課後ずっと聞いてられるよ！",
+"ほほう……深いね。ブラックホール並みに深い話だよ。",
+"その話、肉まん食べながら聞きたかったなぁ。",
+"なんかいいね、その感じ！　青春っぽいよ！",
+"{name}ってほんと話しやすいよね。もっと聞かせてよ！",
+"へー！　初耳だよ！　今度ひかるにも教えておくね！",
+"おお、いい話だね。俺のポエムにも使わせてもらおうかな。……冗談だよ？",
+"うーん、俺には難しいけど、{name}が言うならきっとすごいことなんだね！"
+]);
+var FB_LOW=[
+"{name}のこと、もっと知りたいな！　好きな食べ物とか、教えてよ！",
+"まだ出会ったばっかりだけど、話してると楽しいよ。これからよろしくね！",
+"俺の話ばっかりしてる気がするなぁ。{name}はどんなことが好きなの？",
+"最初は緊張してたけど、だんだん慣れてきたよ。そのまま話そうよ！"
+];
+var FB_MID=[
+"{name}とはだいぶ打ち解けてきたね！　放課後仲間に昇格かな？",
+"こうやって話してるの、悪くないよね。明日も来てくれる？",
+"最近、{name}と話すのが日課になってる気がするよ。いい習慣だね！",
+"{name}のそういうとこ、いいなぁって思うよ。素直でさ！"
+];
+var FB_HIGH=[
+"{name}は親友だって、胸を張って言えるよ！　これからもよろしくね！",
+"なんだかんだ、一番話しやすいのは{name}だよ。ひかるの次にだけど！　……いや、同率かも？",
+"{name}と過ごす放課後、一番好きかもしれないな。ポエムにしたくなるよ。……やっぱりやめとく！",
+"親友の{name}が言うなら、きっとそうなんだね。信じるよ！"
+];
+var FB_POEM=[
+"ごめん{name}、さっきから指先がうずうずしてるんだ。ポエムの準備が始まってるかも……！",
+"今、頭の中で『闇に咲く……』って浮かんでるよ。止めて！　話しかけて！　気を逸らしてぇ！",
+"なんだか……右腕が疼くんだよね。コンビニの肉まんで落ち着けないかなぁ。",
+"そろそろ、夜が来る気がする……。{name}、何か面白い話をして、俺の気を紛らわせてよぉ！"
+];
+var FB_HIKARU=[
+"ひかるのことを考えてたら、心拍数が上がってきたよ。……{name}、落ち着かせて？",
+"今、ひかるにメッセージ送ろうとして、やめたんだよ。重いって思われたくなくて。",
+"ねえ{name}、ひかるって今、何してると思う？　気になって仕方ないんだよ。"
+];
+var fbRecent=[];
+function pickFallback(){
+  var pool;
+  if(state.poem>=70&&Math.random()<.5)pool=FB_POEM;
+  else if(state.hikaru>=85&&Math.random()<.35)pool=FB_HIKARU;
+  else{
+    var tier=state.friend>=70?FB_HIGH:state.friend>=35?FB_MID:FB_LOW;
+    pool=FALLBACK.concat(tier,tier);
+  }
+  var cand=pool.filter(function(x){return fbRecent.indexOf(x)<0&&x!==state.lastReply});
+  if(!cand.length)cand=pool;
+  var f=rnd(cand);
+  fbRecent.push(f);if(fbRecent.length>8)fbRecent.shift();
+  return f;
+}
+
+/* ---------- ポエム ---------- */
+Array.prototype.push.apply(POEMS,[
+"月が俺を呼んでいる。\n返事をしたら、\n帰り道が消えた。\n……いや、ただ迷っただけだ。",
+"俺の孤独は、ブラックホール。\n何を吸い込んでも、\n満たされない。\n……腹が減っただけかもしれない。",
+"君の名前を呼ぶたび、\n世界の重力が少し変わる。\n光でさえ、\n逃げられない。",
+"黒き炎が右手に宿る。\n……いや、カイロだ。\n冬は、いい。",
+"さよならは言わない。\n言った瞬間、\nこの教室が宇宙に溶けるから。",
+"誰もいない体育館で、\nボールが跳ねる音だけが\n俺の鼓動と\n同じリズムで響いている。",
+"ひとつだけ吸い込めるなら、\n俺は迷わず選ぶ。\n君が見上げた、\nあの夕焼けを。",
+"真夜中のコンビニは、\n小さな灯台。\n肉まんの湯気が、\n俺の航路を照らす。",
+"王手をかけたのに、\n詰ませられないのは、\n相手がきみだからだ。",
+"右手で闇を握り、\n左手で光を掴む。\n……両手がふさがって、\n肉まんが食べられない。"
+]);
+
+/* ---------- ブラックホール後のセリフ ---------- */
+var HOLE_OPEN=[
+"超重力天体（ブラックホール）！　……ふう、吸い込んだ吸い込んだ。すごかったでしょ！？",
+"ブラックホール、全開！　……ふぅ、スッキリした！　見た{name}、今の迫力！？",
+"吸い込んだ吸い込んだ！　ちなみにちゃんと戻したから安心してね？　たぶんね？",
+"どう？　これが俺の超重力天体だよ！　ちょっと自慢させてよぉ！"
+];
+var HOLE_AFTER=[
+"{name}がいたから、いつもより気持ちよく吸えたよ。……ってこれ、ポエムっぽい？",
+"吸い込んだものリスト、後で確認しようね。ポエムの下書きが混ざってる気がするんだ……。",
+"使いすぎたかも……。そろそろ夜が怖いなぁ。",
+"ひかるには内緒ね。『使いすぎ』って怒られるから！"
+];
+
+/* ---------- シュート勝負 ---------- */
+var SHOOT_LV=[
+{name:"かんたん",hit:11,near:24,min:1.0,rng:.6,move:false},
+{name:"ふつう",hit:8,near:18,min:1.3,rng:.7,move:false},
+{name:"むずかしい",hit:5,near:12,min:2.0,rng:1.0,move:true}
+];
+var shootMiss=0,shootStreak=0;
+var SHOOT_WIN1=[
+"うわー、マジで入った！　{name}、バスケ部入らない！？",
+"いったあああ！　今の完璧じゃない！？　{name}、センスあるよ！",
+"スパッと入った！　音が最高だったよ！"
+];
+var SHOOT_WIN2=[
+"俺の記録に並ぶなんて、マジですごいじゃん！　次は1on1だね！",
+"次は3ポイントでも狙ってみる？　……俺はポエムでも3ポイント入れられるけど！",
+"今のフォーム、ひかるにも見せたかったなぁ！"
+];
+var SHOOT_NEAR=[
+"惜しい！　リングに当たって跳ねちゃったね。もう一回いこうよ{name}！",
+"あとちょっと！　リングが震えたよ！",
+"惜しい惜しい！　力みすぎかも？　肩の力を抜こうよ{name}！"
+];
+var SHOOT_MISS=[
+"あー、外れちゃったかぁ。でも挑戦する{name}は好きだよ。次は入るよ！",
+"ドンマイ！　俺も最初はそうだったよ。次いこ次！",
+"外れちゃったね……。タイミングを見るコツは、マーカーじゃなくてゾーンを見ることだよ！"
+];
+
+/* ---------- 将棋クイズ ---------- */
+var SHOGI_PRAISE=["正解！　","お見事！　","おー、やるね{name}！　","さすがだね！　","その通り！　"];
+var SHOGI_PRE_LOSE=["惜しい！　","残念……。","うーん、","ドンマイ！　","あー、"];
+/* 既存5問の難易度（0:かんたん 1:ふつう 2:むずかしい） */
+SHOGI[0].lv=1;SHOGI[1].lv=1;SHOGI[2].lv=1;SHOGI[3].lv=0;SHOGI[4].lv=0;
+/* opts[0]が正解。表示時にシャッフルされる。 */
+Array.prototype.push.apply(SHOGI,[
+{lv:0,q:"将棋で、相手から取った駒はどうなる？",opts:["持ち駒として自分の駒になる","盤から取り除かれて使えない","相手に返す"],a:0,exp:"取った駒は持ち駒になって、好きなタイミングで打てるんだ。将棋の面白いところだよね！"},
+{lv:0,q:"角行が動けるのはどの方向？",opts:["斜め","縦と横","前だけ"],a:0,exp:"角は斜めに何マスでも動けるよ。縦横は飛車の担当だね。"},
+{lv:0,q:"王将が1回で動けるのは？",opts:["周り1マス","縦横に何マスでも","斜めに何マスでも"],a:0,exp:"王将は周り8方向に1マスずつ。一番大事な駒なのに、動きは控えめなんだよね。"},
+{lv:0,q:"最初に並べる駒は、片方につき何枚？",opts:["20枚","18枚","24枚"],a:0,exp:"片方20枚、両方で40枚だよ。"},
+{lv:0,q:"金将は成ることができる？",opts:["成れない","成金になる","と金になる"],a:0,exp:"金と王は成れないんだ。もともと強いからね。"},
+{lv:0,q:"駒が「成る」ことができるのは、どこに入ったとき？",opts:["相手の陣地（3段目まで）","盤の真ん中","自分の陣地"],a:0,exp:"相手側から数えて3段以内に入ると成れるよ。"},
+{lv:1,q:"香車の動きは？",opts:["前にだけ何マスでも","斜めにだけ","横にだけ"],a:0,exp:"香車は前にまっすぐだけ。後ろには下がれないんだ。"},
+{lv:1,q:"桂馬の特徴は？",opts:["他の駒を飛び越えられる","後ろにも動ける","斜めに何マスでも"],a:0,exp:"桂馬だけが駒を飛び越えられるよ。前に2マス進んで、左右どちらかに1マスだね。"},
+{lv:1,q:"二歩とは？",opts:["同じ筋に歩を2枚置く反則","歩を2回続けて動かす反則","歩を2枚取る手"],a:0,exp:"二歩は反則で、やったら負けになっちゃうんだ。と金なら重なっても大丈夫だよ。"},
+{lv:1,q:"同じ局面が何回現れると千日手になる？",opts:["4回","3回","10回"],a:0,exp:"同じ局面が4回現れたら千日手。原則として指し直しになるんだ。"},
+{lv:1,q:"王将が敵陣に入ることを何という？",opts:["入玉","突入","逃亡"],a:0,exp:"入玉だよ。入ると捕まえにくくなるんだ。"},
+{lv:1,q:"銀将が成ると何になる？",opts:["成銀","金","と金"],a:0,exp:"成銀だよ。動きは金将と同じになるんだ。"},
+{lv:1,q:"対局のはじめに先手・後手を決める方法は？",opts:["振り駒","じゃんけん","くじ引き"],a:0,exp:"振り駒だよ。歩を5枚振って、歩の表が多ければ振った側が先手になるんだ。"},
+{lv:2,q:"飛車を初期位置から動かさずに戦う戦法を何という？",opts:["居飛車","振り飛車","四間飛車"],a:0,exp:"居飛車だよ。飛車を左に振る戦法が振り飛車だね。"},
+{lv:2,q:"玉を端の香車の位置に入れて固める囲いは？",opts:["穴熊","美濃","矢倉"],a:0,exp:"穴熊だよ。硬すぎて、崩すのが大変なんだ。"},
+{lv:2,q:"『歩のない将棋は〇〇』に入る言葉は？",opts:["負け将棋","勝ち将棋","引き分け"],a:0,exp:"『歩のない将棋は負け将棋』。持ち駒の歩は大事ってことだよ。"},
+{lv:2,q:"『金底の歩、〇〇より堅し』に入る言葉は？",opts:["岩","鉄","石"],a:0,exp:"『金底の歩、岩より堅し』。金の下に歩を打つ、堅い守りの格言だよ。"},
+{lv:2,q:"次のうち、将棋の八大タイトルではないのは？",opts:["本因坊","叡王","棋聖"],a:0,exp:"本因坊は囲碁のタイトルだよ。将棋は竜王・名人・王位・王座・棋王・王将・棋聖・叡王の八つなんだ。"},
+{lv:2,q:"王手と飛車取りを同時にかける手を何という？",opts:["王手飛車","両王手","両取り"],a:0,exp:"王手飛車だよ。王様を逃がすと飛車を取られちゃう、強烈な手なんだ。"},
+{lv:2,q:"王将と玉将、慣習で上位者（上手）が持つのはどっち？",opts:["王将","玉将","どちらも同じ"],a:0,exp:"上位者が王将、下位者が玉将を持つのが慣習だよ。"},
+{lv:2,q:"『桂馬の高跳び〇〇』に入る言葉は？",opts:["歩のえじき","金のえじき","飛車の餌食"],a:0,exp:"『桂馬の高跳び歩のえじき』。桂馬をむやみに跳ばすと歩に取られるぞ、って教えだよ。"}
+]);
+
+/* ---------- イベント追加 ---------- */
+Array.prototype.push.apply(EVENTS,[
+{title:"文化祭イベント",body:"教室にポスターの山。マサが腕まくりして言う。「文化祭の出し物、決めようよ！　何がいい？」",
+ opts:[
+  {label:"バスケのシュート屋台",reply:"それ最高！　景品はコンビニのお菓子だね。{name}、挑戦者第一号になってよ！",fx:{tension:12,friend:6},face:"happy",mood:"文化祭準備"},
+  {label:"ポエム朗読喫茶",reply:"えっ！？　俺のポエムを……朗読……？　……やだよぉ。……でも、{name}が客なら考えるよ？",fx:{poem:18,friend:5},face:"poem",mood:"黒歴史の危機"},
+  {label:"ブラックホール迷路",reply:"迷路ごと吸い込んだら出し物が消えちゃうでしょ！　でも発想は好きだよ{name}！",fx:{poem:10,tension:8,friend:5},face:"normal",mood:"企画会議"}]},
+{title:"帰り道の肉まん",body:"コンビニの前。肉まんがちょうど1個だけ残っている。マサが目を輝かせた。「……{name}、どうする？」",
+ opts:[
+  {label:"半分こしよう",reply:"半分こ！？　{name}、天才だよ。……あ、大きい方あげるね。",fx:{friend:9,tension:6},face:"happy",mood:"半分こ"},
+  {label:"じゃんけんで決める",reply:"勝負だね！　負けても恨みっこなしだよ！　……ひかる関係以外は！",fx:{tension:10,friend:5},face:"happy",mood:"真剣勝負"},
+  {label:"全部あげる",reply:"えっ、いいの！？　……いや、悪いよ。やっぱり半分こしよう？　{name}の優しさ、ブラックホールより深いよ。",fx:{friend:10,tension:4},face:"happy",mood:"感動中"}]},
+{title:"夜のスマホイベント",body:"夜。マサから連絡が来た。「ポエムの下書き、溜まってきちゃった……。どうしよう」",
+ opts:[
+  {label:"読み上げてもらう",reply:"えぇ！？　声に出したら封印が解けちゃうよ……。……じゃあ一行だけだよ？",fx:{poem:25,friend:6},face:"poem",mood:"朗読準備"},
+  {label:"全部消してあげる",reply:"消去……！　{name}、命の恩人だよ！　……あ、でも一個だけ残したいのがあるんだよね。",fx:{poem:-15,friend:8},face:"normal",mood:"救われた"},
+  {label:"ひかるに相談しよう",reply:"ひかるに！？　『またか』って言われる未来しか見えないよぉ……。でも、一緒に来てくれる？",fx:{hikaru:6,friend:5},face:"normal",mood:"相談中"}]},
+{title:"体育館イベント",body:"誰もいない体育館。マサがボールを回しながら振り向く。「ねえ{name}、1on1しない？」",
+ opts:[
+  {label:"受けて立つ",reply:"いい目をしてるね！　手加減なしだよ！",fx:{tension:14,friend:7},face:"happy",mood:"1on1"},
+  {label:"審判をやる",reply:"審判！？　判定は公平にね。俺のファウルは見逃してもいいよ？",fx:{friend:5,tension:6},face:"happy",mood:"審判お願い"},
+  {label:"ひかるを呼ぶ",reply:"ひかるを！？　……来てくれるかなぁ。ボールが光って見づらくなりそうだけど！",fx:{hikaru:8,friend:4,tension:6},face:"happy",mood:"ひかる待ち"}]},
+{title:"図書当番イベント",body:"図書室で当番中。マサがカウンターに突っ伏している。「静かすぎて……ポエムが……」",
+ opts:[
+  {label:"小声で雑談しよう",reply:"小声トークならOK！　{name}、そこの棚の陰に集合ね？",fx:{friend:8,tension:4},face:"happy",mood:"こっそり雑談"},
+  {label:"本をすすめる",reply:"おすすめ？　ミステリーがいいなぁ。先を読むのは将棋で慣れてるし！",fx:{friend:7,tension:5},face:"normal",mood:"読書モード"},
+  {label:"ポエム禁止を言い渡す",reply:"うぅ……禁止されると逆に書きたくなるんだよぉ。……でも、{name}が言うなら我慢する。",fx:{poem:-6,friend:6},face:"normal",mood:"我慢中"}]},
+{title:"席替えイベント",body:"席替えのくじ引き。マサが両手を合わせて祈っている。「ひかるの隣、ひかるの隣、ひかるの隣……」",
+ opts:[
+  {label:"一緒に祈る",reply:"{name}の祈りが加わったら百人力だよ！　……あっ、当たった！？　ひかる、隣だよ！",fx:{hikaru:8,friend:7,tension:12},face:"happy",mood:"奇跡！"},
+  {label:"くじを交換してあげる",reply:"……え、{name}、それ本気で言ってる？　優しい。優しいけど、くじが誰のかは分からないんだよ？",fx:{friend:6,hikaru:3},face:"normal",mood:"感動中"},
+  {label:"ブラックホールで席ごと引き寄せる",reply:"それは禁止だよ！！　……でも、一瞬だけ考えたのは内緒ね。",fx:{poem:16,hikaru:10,tension:-4},face:"scary",mood:"危険な発想"}]}
+]);
+
+/* ---------- ひかる・放置・なでなで・おかえり ---------- */
+Array.prototype.push.apply(HIKARU_LINES,[
+"……黒井、{name}が困ってる。静かにして。",
+"光るだけが取り柄じゃない。……つけ麺も得意。",
+"黒井のポエム、今朝も更新されてた。見る？　……いや、見ないほうがいい。",
+"シフト代わって。……いや、やっぱり黒井と同じ時間でいい。",
+"ケルベロスは三つ首で可愛いんだ。……あ、いや、何でもない。",
+"……黒井が暴走したら呼んで。止める。たぶん。",
+"黒井の『親友』は重い。……でも、悪い気はしない。",
+"図書委員の当番、サボらないで。……黒井に言ってる。"
+]);
+Array.prototype.push.apply(IDLE_LINES,[
+"{name}ー？　返事がないと、俺のポエムが勝手に暴走しちゃうよ？",
+"今、ひかるのシフト確認してた。……ストーカーじゃないよ？　親友だからね？",
+"肉まんの湯気を思い出してたよ。ねえ、今度一緒に食べに行こうよ{name}！",
+"体育館のボールの音が聞こえる気がする……。幻聴かな。",
+"静かだと、将棋の次の一手を考えちゃうんだよね。{name}は何手先まで読める？",
+"……ねえ、見てる？　見てるよね？　無視はポエムの原因になるよ？"
+]);
+Array.prototype.push.apply(PAT_LINES,[
+"……なでるの上手いね{name}。バスケ部の疲れが取れるよ。",
+"わっ、髪ぐしゃぐしゃになるよぉ！　……まあ、いいけど。",
+"なでなでされると、ブラックホールの出力が下がる気がするんだよね。平和だよ。",
+"ひかるにもたまになでられるんだ。……って今の聞かなかったことにして！",
+"{name}の手、あったかいね。ポエムが書けそうだよ。",
+"もう一回やってくれてもいいよ？　……いや、100回でも！",
+"なでるたびに仲良し度が上がる……なんてことはないよ？　たぶんね！"
+]);
+var RETURN_LINES=[
+"おかえり{name}！　待ってたよ！",
+"あっ、{name}だ！　今日も来てくれたんだね！　嬉しいよ！",
+"おかえりー！　ちょうどポエムを下書きに保存したところだよ。……見なかったことにしてね？",
+"{name}、いらっしゃい！　今日は何して遊ぶ？　バスケ？　将棋？　それとも……ひかるの話？",
+"待ってたよ{name}！　……暇だったから、ブラックホールで遊んでただけだけど！"
+];
+var BACK_LINES=[
+"あっ、戻ってきたね{name}！　どこ行ってたの？　……心配とかじゃないよ？",
+"おかえり{name}！　どこ行ってたの？　……心配とかじゃないよ？　ほんとだよ？",
+"お、戻ってきた！　俺、ちゃんと待ってたよ。ボール回しながらね！",
+"ちょっと静かだったから、ポエムが1個増えちゃったよ……。"
+];
+
+/* ---------- クラスメイト・スタンプのセリフ追加 ---------- */
+function cm(key){for(var i=0;i<CLASSMATES.length;i++)if(CLASSMATES[i].key===key)return CLASSMATES[i]}
+cm("mirai").lines=[cm("mirai").line,
+"未来のこと？　来週のテストは……見えない方がいいよ、{name}。",
+"5年後、{name}とマサがコンビニで肉まん食べてる未来が見えるよ。しれっと平和でしょ。"];
+cm("mirai").replies=[cm("mirai").reply,
+"みらいの未来視、俺のポエムの黒歴史まで見えてそうで怖いんだよね……。",
+"5年後も仲良しなんだって？　じゃあ今日のうちに、もっと仲良くなっておこうよ{name}！"];
+cm("heiko").lines=[cm("heiko").line,
+"別の世界線では、ひかるがツッコミじゃなくてボケだったよ。……見てみたい？",
+"世界線を一つ跨げば、肉まんが無限に出る自販機があるんだ。持ち込み禁止だけど。"];
+cm("heiko").replies=[cm("heiko").reply,
+"肉まん自販機の世界線、行ってみたいなぁ！　へー子、連れてってよ！",
+"ひかるがボケてる世界線……俺、ツッコミ側に回れる自信ないよ。"];
+cm("riko").lines=[cm("riko").line,
+"握手じゃなくて、ハイタッチもダメ。……目で挨拶ね。",
+"規則正しく生きてるの。爆発物でも、ちゃんとね。"];
+cm("riko").replies=[cm("riko").reply,
+"りこてゃの目で挨拶、俺はちゃんと受け取れるよ！　……爆発しないようにね？",
+"規則正しい爆弾って、ギャップがすごいよね。{name}もそう思わない？"];
+cm("sumire").lines=[cm("sumire").line,
+"ねえマサ、あなたのポエム、今日は何点？　厳しめにつけるけど。",
+"毒も言葉も、使いすぎると味が薄くなるのよ。……マサは濃すぎるけど。"];
+cm("sumire").replies=[cm("sumire").reply,
+"ぶっすーの採点、毎回辛口なんだよね。でも、一回だけ90点って言われたことがあるんだよ！",
+"濃すぎる……！？　{name}、俺ってそんなに濃いの？　正直に言っていいよ？"];
+(function(){
+  var alt={
+   "マサ":["俺のスタンプ連打しないでよぉ！　……もっと送ってもいいけどね？"],
+   "ひかる":["ひかるのスタンプが来た！　今日は良い日になるよ、間違いない！"],
+   "みらい":["みらいのスタンプ、5年後のレアアイテムになるらしいよ。保存しとこ！"],
+   "へー子":["へー子スタンプ、別の世界線の{name}も送ってるかもね。"],
+   "りこてゃ":["りこてゃスタンプ、触らなければ安全だよ。画面は触ってもいいけどね！"],
+   "ぶっすー":["ぶっすースタンプ……毒は画面から出ないよね？　大丈夫だよね？"],
+   "パラ高":["パラ高スタンプ！　放課後の教室が懐かしくなるよ。まだ放課後だけどね！"]
+  };
+  STAMPS.forEach(function(s){if(alt[s.label])s.alt=alt[s.label]});
+})();
+
+/* ---------- チップ・実績 ---------- */
+Array.prototype.push.apply(CHIP_SETS,[
+["好きな食べ物は？","ひかるのどこが好き？","最近どう？","文化祭やろうよ"],
+["夢ってある？","怖い話して","猫と犬どっち？","今日は疲れた…"],
+["マサの趣味は？","勝負しよう","宇宙に行きたい","秘密ある？"],
+["おすすめの曲は？","夏休みの予定は？","身長いくつ？","友達って何だと思う？"]
+]);
+Array.prototype.push.apply(ACH,[
+["shootHard","フリースローの鬼","むずかしいでシュートを決めた"],
+["shogiHard","将棋の達人","むずかしいで将棋クイズに正解した"],
+["eventAll","イベントコンプリート","全てのイベントを見た"]
+]);
 
 /* ---------- init ---------- */
 function greeting(){
@@ -785,7 +1361,7 @@ function greeting(){
 }
 renderMeters();renderChips();renderAch();renderStats();renderClassmates();renderStamps();
 addSys("私立パラの丸高校・放課後の教室");
-if(returning&&state.name){masaSay("おかえり{name}！　待ってたよ！",{face:"happy",mood:"おかえり"})}
+if(returning&&state.name){masaSay(state.friend>=65?"親友の{name}が来た！　今日も放課後、満喫しようね！":rnd(RETURN_LINES),{face:"happy",mood:"おかえり"})}
 else masaSeq([
   [greeting(),{face:"happy",mood:"ごきげん陽キャ"}],
   ["俺は黒井正義！　マサって呼んでよ！　バスケ部で、能力はブラックホールだよ。代償で夜にイタいポエムを投稿しちゃうけど、そこは見なかったことにしてね？",{}],

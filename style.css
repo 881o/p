@@ -354,3 +354,6 @@ html.kb .foot{display:none}
   .poem-text{font-size:1rem;line-height:1.7}
   .cert .cert-icons img{width:56px;height:56px}
 }
+
+/* 難易度ボタン */
+.actions .level-btn{grid-column:1/-1;border-style:dashed;border-color:var(--orange2)}
