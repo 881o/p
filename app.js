@@ -264,7 +264,6 @@ function maybeEvent(){
     later(function(){
       addSys("イベント発生");
       choiceCard(ev.title,ev.body,ev.opts,function(o){
-        if(state.eventIdx>=EVENTS.length)unlock("eventAll");
         masaSay(o.reply,{fx:o.fx,face:o.face,mood:o.mood});
       });
     },1600);
@@ -764,14 +763,6 @@ $("btnStamp").addEventListener("click",function(){$("stamps").classList.toggle("
 $("btnSound").addEventListener("click",function(){
 state.sound=!state.sound;save();this.textContent=state.sound?"音:ON":"音:OFF";
 if(state.sound)beep(880,.12,"sine",.05);
-});
-$("btnSaveLog").addEventListener("click",function(){
-var head="マサと話す 会話ログ\n"+new Date().toLocaleString("ja-JP")+"\n称号："+rankOf(state.friend)+"／仲良し度 "+state.friend+"\n"+"-".repeat(28)+"\n";
-var blob=new Blob([head+chatLog.join("\n")+"\n"],{type:"text/plain;charset=utf-8"});
-var a=document.createElement("a");a.href=URL.createObjectURL(blob);
-a.download="masa-chat-log.txt";document.body.appendChild(a);a.click();a.remove();
-setTimeout(function(){URL.revokeObjectURL(a.href)},2000);
-addSys("会話ログを保存した");
 });
 $("btnReset").addEventListener("click",function(){
   if(!confirm("仲良し度や実績を消して、最初からやり直す？"))return;
@@ -1347,8 +1338,7 @@ Array.prototype.push.apply(CHIP_SETS,[
 ]);
 Array.prototype.push.apply(ACH,[
 ["shootHard","フリースローの鬼","むずかしいでシュートを決めた"],
-["shogiHard","将棋の達人","むずかしいで将棋クイズに正解した"],
-["eventAll","イベントコンプリート","全てのイベントを見た"]
+["shogiHard","将棋の達人","むずかしいで将棋クイズに正解した"]
 ]);
 
 /* ---------- init ---------- */

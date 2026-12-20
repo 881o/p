@@ -162,8 +162,8 @@ button{min-height:40px;cursor:pointer}
 .stamps.on{display:flex}
 .stamps button{border:1px solid var(--line);background:var(--panel2);color:var(--ink);border-radius:16px;padding:6px 8px;font-size:.7rem;font-weight:900;line-height:1.3}
 .stamps img{width:52px;height:52px;border-radius:12px;object-fit:cover;display:block;margin:0 auto 2px;background:#cfd4d6}
-#achToast{position:fixed;left:50%;bottom:calc(22px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));transform:translate(-50%,80px);z-index:90;background:var(--navy);color:#fff;border:2px solid var(--orange2);border-radius:999px;padding:10px 22px;font-weight:900;font-size:.9rem;box-shadow:0 14px 34px rgba(0,0,0,.35);transition:transform.45s cubic-bezier(.2,.9,.3,1.25);pointer-events:none;max-width:92vw;text-align:center}
-#achToast.on{transform:translate(-50%,0)}
+#achToast{position:fixed;left:50%;bottom:calc(22px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));transform:translate(-50%,calc(100% + 60px));opacity:0;visibility:hidden;z-index:90;background:var(--navy);color:#fff;border:2px solid var(--orange2);border-radius:999px;padding:10px 22px;font-weight:900;font-size:.9rem;box-shadow:0 14px 34px rgba(0,0,0,.35);transition:transform.45s cubic-bezier(.2,.9,.3,1.25),opacity.3s,visibility 0s .45s;pointer-events:none;max-width:92vw;text-align:center}
+#achToast.on{transform:translate(-50%,0);opacity:1;visibility:visible;transition:transform.45s cubic-bezier(.2,.9,.3,1.25),opacity.3s,visibility 0s}
 .chat-head{flex-wrap:wrap}
 
 /* shoot game */
