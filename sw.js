@@ -1,6 +1,6 @@
 // ネットワークファースト：まず取得し、失敗・遅延時はキャッシュを使う
-const CACHE = "masa-chat-v1";
-const ASSETS = ["./", "index.html", "style.css", "app.js", "manifest.webmanifest", "image/banner.webp", "image/heiko.webp", "image/hikaru.webp", "image/icon.png", "image/masa-full.webp", "image/mirai.webp", "image/riko.webp", "image/school.webp", "image/sumire.webp"];
+const CACHE = "masa-chat-v2";
+const ASSETS = ["./", "index.html", "style.css", "app.js", "manifest.webmanifest", "image/banner.webp", "image/heiko.webp", "image/hikaru.webp", "image/icon.png", "image/icon-192.png", "image/icon-512.png", "image/icon-512-maskable.png", "image/apple-touch-icon.png", "image/masa-full.webp", "image/mirai.webp", "image/riko.webp", "image/school.webp", "image/sumire.webp"];
 const HOSTS = [self.location.host, "fonts.googleapis.com", "fonts.gstatic.com"];
 
 self.addEventListener("install", e => {
