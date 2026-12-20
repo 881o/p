@@ -10,9 +10,9 @@
   "theme_color": "#dceefb",
   "icons": [
     {
-      "src": "image/icon-pwa.jpg",
+      "src": "image/icon-pwa.webp",
       "sizes": "192x192 512x512",
-      "type": "image/jpg",
+      "type": "image/webp",
       "purpose": "any maskable"
     }
   ]
